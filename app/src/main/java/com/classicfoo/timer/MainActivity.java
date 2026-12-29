@@ -17,7 +17,7 @@ import android.widget.*;
 import java.util.*;
 
 public final class MainActivity extends Activity {
-    private static final int BG=0xfffafaf8, INK=0xff151515, MUTED=0xff676767, LINE=0xffdededb, RED=0xffc92b35;
+    private static final int BG=0xfffafafa, INK=0xff151515, MUTED=0xff676767, LINE=0xffdededb, RED=0xffc92b35;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LinearLayout list, composer, hero;
     private int selectedId=-1;
@@ -109,7 +109,11 @@ public final class MainActivity extends Activity {
     private void updateSetup(){if(setup==null||hours==null||minutes==null||seconds==null)return;
         try{long ms=duration();setup.setValue(ms,dialScale(ms));}catch(IllegalArgumentException e){setup.setValue(0,3600000);}}
     private void resetInputs(){hours.setText("00");minutes.setText("00");seconds.setText("00");label.setText("");hideKeyboard();}
-    private long dialScale(long ms){return Math.max(3600000L,((ms+3599999L)/3600000L)*3600000L);}
+    private long dialScale(long ms){
+        if(ms<=0)return 3600000L;
+        for(long minutes:new long[]{1,5,15,30,60})if(ms<=minutes*60000L)return minutes*60000L;
+        return ((ms+3599999L)/3600000L)*3600000L;
+    }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("selected",selectedId);out.putBoolean("adding",adding);}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
     private void soundSettings(){
@@ -221,26 +225,30 @@ public final class MainActivity extends Activity {
             super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)-dp(3);
             if(r<=0)return;
             float fraction=Math.max(0f,Math.min(1f,(float)elapsed/scale));
-            float shadeR=r-dp(large?35:12);
-            // Grey sector conveys the remaining time without a second accent colour.
-            p.setStyle(Paint.Style.FILL);p.setColor(0xffd7d7d4);
-            if(shadeR>0&&fraction>0)c.drawArc(new RectF(x-shadeR,y-shadeR,x+shadeR,y+shadeR),-90,360*fraction,true,p);
-            p.setColor(LINE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(x,y,r,p);
-            for(int i=0;i<60;i++){
-                double a=i*Math.PI/30-Math.PI/2;float outer=r-dp(6),inner=outer-dp(i%5==0?(large?10:5):(large?5:2));
-                p.setColor(i%5==0?INK:LINE);p.setStrokeWidth(dp(i%5==0?1.5f:1));
+            // Narrow peripheral band, like a mechanical timer. The centre is unfilled.
+            final float ringWidth=r*(large?0.135f:0.16f), outer=r-dp(1.5f);
+            float arcR=outer-ringWidth/2;
+            p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeWidth(ringWidth);p.setColor(0xffbdbdbd);
+            if(fraction>0)c.drawArc(new RectF(x-arcR,y-arcR,x+arcR,y+arcR),-90,360*fraction,false,p);
+            int ticks=large?180:60;
+            for(int i=0;i<ticks;i++){
+                double a=i*2*Math.PI/ticks-Math.PI/2;
+                boolean onBand=fraction>0&&(float)i/ticks<=fraction;
+                float inner=outer-r*(large?0.068f:0.11f);
+                p.setColor(onBand?0xff999999:0xffd0d0d0);
+                p.setStrokeWidth(dp(large?1.05f:0.7f));
                 c.drawLine(x+(float)Math.cos(a)*inner,y+(float)Math.sin(a)*inner,x+(float)Math.cos(a)*outer,y+(float)Math.sin(a)*outer,p);
-                if(large&&i%5==0){
-                    p.setStyle(Paint.Style.FILL);p.setTextSize(dp(13));p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setColor(INK);
-                    float rr=r-dp(25);String n=Long.toString(i*scale/3600000L);
-                    c.drawText(n,x+(float)Math.cos(a)*rr,y+(float)Math.sin(a)*rr-(p.ascent()+p.descent())/2,p);p.setStyle(Paint.Style.STROKE);
-                }
             }
             double a=fraction*Math.PI*2-Math.PI/2;
-            p.setColor(RED);p.setStrokeWidth(dp(large?3:2));p.setStrokeCap(Paint.Cap.ROUND);
-            float tip=Math.max(0,r-dp(large?37:12));
-            c.drawLine(x,y,x+(float)Math.cos(a)*tip,y+(float)Math.sin(a)*tip,p);
-            p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,dp(large?5:3),p);p.setStrokeCap(Paint.Cap.BUTT);
+            float ax=(float)Math.cos(a),ay=(float)Math.sin(a);
+            p.setColor(RED);p.setStrokeWidth(dp(large?2.1f:1.6f));p.setStrokeCap(Paint.Cap.ROUND);
+            // Needle reaches the outside edge and has a short counterweight.
+            c.drawLine(x-ax*r*.06f,y-ay*r*.06f,x+ax*outer,y+ay*outer,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(BG);c.drawCircle(x,y,dp(large?4:2.4f),p);
+            p.setStyle(Paint.Style.STROKE);p.setColor(RED);p.setStrokeWidth(dp(large?2:1.2f));
+            c.drawCircle(x,y,dp(large?4:2.4f),p);
+            p.setStrokeCap(Paint.Cap.BUTT);
         }
     }
 }
