@@ -10,6 +10,10 @@ public class TimerMathTest {
         eq(TimerMath.display(0),"00:00");
         eq(TimerMath.display(3723000),"1:02:03");
         try { TimerMath.duration(0,60,0); throw new AssertionError(); } catch(IllegalArgumentException ok){}
+        eq(TimerMath.alarmGain(0),0.08f);
+        if(!(TimerMath.alarmGain(7500)>0.08f && TimerMath.alarmGain(7500)<0.5f))throw new AssertionError("Ramp midpoint");
+        if(Math.abs(TimerMath.alarmGain(15000)-1f)>0.0001f)throw new AssertionError("Ramp full");
+        eq(TimerMath.alarmGain(20000),TimerMath.alarmGain(15000));
         System.out.println("Timer math tests passed");
     }
 }

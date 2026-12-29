@@ -12,7 +12,7 @@ import java.util.*;
 
 final class Timers {
     static final String FIRE="com.classicfoo.timer.FIRE", STOP="com.classicfoo.timer.STOP";
-    static final String ACTIVE="active", ALARM="alarm";
+    static final String ACTIVE="active", ALARM="alarm", RINGING="ringing";
     static final int FLAGS=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
     static class Entry {
         int id, boot, generation;
@@ -65,6 +65,9 @@ final class Timers {
         NotificationChannel alarm=new NotificationChannel(ALARM,"Timer finished",NotificationManager.IMPORTANCE_HIGH);
         alarm.setSound(timerSound(c),new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         alarm.enableVibration(true); alarm.setVibrationPattern(new long[]{0,500,300,500,300,500}); n.createNotificationChannel(alarm);
+        NotificationChannel ringing=new NotificationChannel(RINGING,"Ringing timers",NotificationManager.IMPORTANCE_HIGH);
+        ringing.setSound(null,null);ringing.enableVibration(true);ringing.setVibrationPattern(new long[]{0,200,600,300});
+        n.createNotificationChannel(ringing);
     }
     static android.net.Uri timerSound(Context c){
         try {
@@ -94,6 +97,7 @@ final class Timers {
     }
     static void cancel(Context c,Entry t){
         manager(c).cancel(fire(c,t)); c.getSystemService(NotificationManager.class).cancel(t.id);
+        RingService.dismiss(t.id);
     }
     static void begin(Context c,Entry t,long ms){
         t.state="running";t.remaining=ms;t.generation++;t.boot=boot(c);
@@ -101,6 +105,16 @@ final class Timers {
     }
     static void finish(Context c,List<Entry> a,Entry t){
         t.state="done";t.remaining=0;save(c,a);cancel(c,t);channels(c);
+        if(!alerts(c))return;
+        try {
+            c.startForegroundService(new Intent(c,RingService.class).putExtra("id",t.id).putExtra("label",t.label));
+        } catch(RuntimeException ex) {
+            // A system restriction on starting a service must not suppress the timer alert.
+            android.util.Log.w("Timer","Gradual ringing unavailable; using standard notification",ex);
+            fallback(c,t);
+        }
+    }
+    static void fallback(Context c,Entry t){
         Notification n=new Notification.Builder(c,ALARM).setSmallIcon(R.drawable.ic_notification)
           .setContentTitle(t.label+" finished").setContentText("Time's up").setCategory(Notification.CATEGORY_ALARM)
           .setContentIntent(show(c)).setAutoCancel(true).setTimeoutAfter(120000)

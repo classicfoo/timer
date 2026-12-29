@@ -19,7 +19,9 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int BG=0xfffafaf8, INK=0xff151515, MUTED=0xff676767, LINE=0xffdededb, RED=0xffc92b35;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private LinearLayout list;
+    private LinearLayout list, composer, hero;
+    private int selectedId=-1;
+    private boolean adding=false;
     private TextView warning, listTitle;
     private EditText hours, minutes, seconds, label;
     private Dial setup;
@@ -82,24 +84,23 @@ public final class MainActivity extends Activity {
         header.addView(button("Sound",false,this::soundSettings));root.addView(header);
         warning=text("",13,MUTED,false);warning.setPadding(0,dp(10),0,dp(10));
         warning.setOnClickListener(v->permissions());root.addView(warning);
-        setup=new Dial();LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(dp(128),dp(128));
-        dialParams.gravity=Gravity.CENTER;root.addView(setup,dialParams);
-        spacer(root,8);
+        composer=column();root.addView(composer);
+        hero=column();root.addView(hero);
+        setup=new Dial();setup.large=true;
+        LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);
+        dialParams.gravity=Gravity.CENTER;composer.addView(setup,dialParams);
+        spacer(composer,14);
         LinearLayout input=row();
         hours=field("00","Hours");minutes=field(Timers.prefs(this).getString("lastMin","05"),"Minutes");seconds=field(Timers.prefs(this).getString("lastSec","00"),"Seconds");
         hours.setText(Timers.prefs(this).getString("lastHour","00"));
-        weight(input,timeField(hours,"HOURS"),8);weight(input,timeField(minutes,"MINUTES"),8);weight(input,timeField(seconds,"SECONDS"),0);root.addView(input);
-        spacer(root,12);
-        for(int[] values:new int[][]{{1,3,5,10},{15,20,30,35}}){
-            LinearLayout preset=row();
-            for(int k=0;k<values.length;k++){int m=values[k];weight(preset,button(m+"m",false,()->setDuration(m)),k==3?0:6);}
-            root.addView(preset);spacer(root,6);
-        }
+        weight(input,timeField(hours,"HOURS"),8);weight(input,timeField(minutes,"MINUTES"),8);weight(input,timeField(seconds,"SECONDS"),0);composer.addView(input);
+        spacer(composer,14);
         label=new EditText(this);label.setSingleLine(true);label.setHint("Name (optional)");label.setTextColor(INK);label.setHintTextColor(MUTED);
         label.setTextSize(15);label.setPadding(dp(12),0,dp(12),0);label.setBackground(box(Color.WHITE,LINE,12));
         label.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
-        root.addView(label,new LinearLayout.LayoutParams(-1,dp(48)));spacer(root,10);
-        root.addView(button("Start timer",true,this::start),new LinearLayout.LayoutParams(-1,dp(52)));
+        composer.addView(label,new LinearLayout.LayoutParams(-1,dp(48)));spacer(composer,10);
+        composer.addView(button("Start timer",true,this::start),new LinearLayout.LayoutParams(-1,dp(52)));
+        if(b!=null){selectedId=b.getInt("selected",-1);adding=b.getBoolean("adding",false);}
         spacer(root,25);
         listTitle=text("Your timers",20,INK,true);root.addView(listTitle);spacer(root,10);list=column();root.addView(list);
         updateSetup();refresh(true);
@@ -107,8 +108,10 @@ public final class MainActivity extends Activity {
     private int number(EditText e){try{return Integer.parseInt(e.getText().toString());}catch(Exception x){return 0;}}
     private long duration(){return TimerMath.duration(number(hours),number(minutes),number(seconds));}
     private void updateSetup(){if(setup==null||hours==null||minutes==null||seconds==null)return;
-        try{long ms=duration();setup.setValue(ms,Math.max(ms,3600000));}catch(IllegalArgumentException e){setup.setValue(0,3600000);}}
-    private void setDuration(int m){hours.setText("00");minutes.setText(String.format(Locale.ROOT,"%02d",m));seconds.setText("00");hideKeyboard();}
+        try{long ms=duration();setup.setValue(ms,dialScale(ms));}catch(IllegalArgumentException e){setup.setValue(0,3600000);}}
+    private void setDuration(int m){hours.setText(String.format(Locale.ROOT,"%02d",m/60));minutes.setText(String.format(Locale.ROOT,"%02d",m%60));seconds.setText("00");hideKeyboard();}
+    private long dialScale(long ms){return Math.max(3600000L,((ms+3599999L)/3600000L)*3600000L);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("selected",selectedId);out.putBoolean("adding",adding);}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
     private void soundSettings(){
         startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
@@ -140,7 +143,7 @@ public final class MainActivity extends Activity {
         t.total=ms;t.label=label.getText().toString().trim();if(t.label.isEmpty())t.label=TimerMath.display(ms)+" timer";
         Timers.begin(this,t,ms);a.add(0,t);Timers.save(this,a);
         try{Timers.schedule(this,t);}catch(SecurityException e){a.remove(t);Timers.save(this,a);permissions();return;}
-        label.setText("");hideKeyboard();refresh(true);
+        label.setText("");hideKeyboard();selectedId=t.id;adding=false;refresh(true);
     }
     private void act(int id,String action){
         ArrayList<Timers.Entry> a=Timers.load(this);
@@ -165,20 +168,39 @@ public final class MainActivity extends Activity {
         ArrayList<Timers.Entry> a=Timers.load(this);
         // Reconcile a due timer if its delivery was delayed while the app was visible.
         for(Timers.Entry t:a)if("running".equals(t.state)&&t.left(this)==0)Timers.finish(this,a,t);
-        StringBuilder s=new StringBuilder();for(Timers.Entry t:a)s.append(t.id).append(':').append(t.state).append(';');
+        Timers.Entry selected=Timers.get(a,selectedId);
+        if(selected==null&&!a.isEmpty()){selected=a.get(0);selectedId=selected.id;}
+        boolean compose=adding||selected==null;
+        composer.setVisibility(compose?View.VISIBLE:View.GONE);hero.setVisibility(compose?View.GONE:View.VISIBLE);
+        StringBuilder s=new StringBuilder();s.append(compose).append(':').append(selectedId).append(';');
+        for(Timers.Entry t:a)s.append(t.id).append(':').append(t.state).append(';');
         if(force||!s.toString().equals(structure)){
-            structure=s.toString();list.removeAllViews();timeViews.clear();dials.clear();
+            structure=s.toString();list.removeAllViews();hero.removeAllViews();timeViews.clear();dials.clear();
+            if(!compose)heroCard(selected);
             listTitle.setText("Your timers"+(a.isEmpty()?"":"  ·  "+a.size()));
-            if(a.isEmpty())list.addView(text("No timers yet. Set a time and tap Start timer.",14,MUTED,false));
-            for(Timers.Entry t:a)card(t);
+            for(Timers.Entry t:a)if(compose||t.id!=selectedId)card(t);
+            if(compose&&a.isEmpty()){listTitle.setVisibility(View.GONE);}else listTitle.setVisibility(compose||a.size()>1?View.VISIBLE:View.GONE);
         }
         for(Timers.Entry t:a){TextView tv=timeViews.get(t.id);if(tv!=null)tv.setText(TimerMath.display(t.left(this)));
-            Dial d=dials.get(t.id);if(d!=null)d.setValue(t.left(this),Math.max(t.total,3600000));}
+            Dial d=dials.get(t.id);if(d!=null)d.setValue(t.left(this),dialScale(t.total));}
+    }
+    private void heroCard(Timers.Entry t){
+        TextView name=text(t.label,18,INK,true);name.setGravity(Gravity.CENTER);hero.addView(name);
+        spacer(hero,10);
+        Dial d=new Dial();d.large=true;LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.gravity=Gravity.CENTER;hero.addView(d,hp);dials.put(t.id,d);
+        TextView tv=text(TimerMath.display(t.left(this)),52,INK,false);tv.setTypeface(Typeface.MONOSPACE);tv.setGravity(Gravity.CENTER);hero.addView(tv);timeViews.put(t.id,tv);
+        TextView state=text("done".equals(t.state)?"Time’s up":"paused".equals(t.state)?"Paused":"Running",14,MUTED,false);state.setGravity(Gravity.CENTER);hero.addView(state);
+        spacer(hero,18);
+        LinearLayout controls=row();String action="running".equals(t.state)?"pause":"paused".equals(t.state)?"resume":"restart";
+        weight(controls,button(action.substring(0,1).toUpperCase(Locale.ROOT)+action.substring(1),true,()->act(t.id,action)),8);
+        weight(controls,button("done".equals(t.state)?"Dismiss":"Remove",false,()->act(t.id,"remove")),0);hero.addView(controls);
+        spacer(hero,10);hero.addView(button("+ Add timer",false,()->{adding=true;refresh(true);}),new LinearLayout.LayoutParams(-1,dp(46)));
     }
     private void card(Timers.Entry t){
         LinearLayout c=column();c.setPadding(dp(14),dp(14),dp(14),dp(14));c.setBackground(box(Color.WHITE,LINE,14));
         LinearLayout r=row();Dial d=new Dial();r.addView(d,new LinearLayout.LayoutParams(dp(70),dp(70)));
         dials.put(t.id,d);LinearLayout words=column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(12);r.addView(words,lp);
+        r.setOnClickListener(v->{selectedId=t.id;adding=false;hideKeyboard();refresh(true);});
         words.addView(text(t.label,16,INK,true));TextView tv=text(TimerMath.display(t.left(this)),32,INK,false);
         tv.setTypeface(Typeface.MONOSPACE);words.addView(tv);timeViews.put(t.id,tv);
         words.addView(text("done".equals(t.state)?"Time’s up":"paused".equals(t.state)?"Paused":"Running",12,MUTED,false));c.addView(r);
@@ -190,18 +212,37 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();visible=true;handler.removeCallbacks(ticker);ticker.run();}
     @Override protected void onPause(){visible=false;handler.removeCallbacks(ticker);super.onPause();}
     private final class Dial extends View{
-        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);long elapsed=0,scale=3600000;
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);long elapsed=0,scale=3600000;boolean large=false;
         Dial(){super(MainActivity.this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         void setValue(long v,long max){elapsed=v;scale=max;invalidate();}
+        @Override protected void onMeasure(int w,int h){
+            if(!large){super.onMeasure(w,h);return;}
+            int size=Math.min(MeasureSpec.getSize(w),dp(344));setMeasuredDimension(size,size);
+        }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)-dp(3);
+            if(r<=0)return;
+            float fraction=Math.max(0f,Math.min(1f,(float)elapsed/scale));
+            float shadeR=r-dp(large?35:12);
+            // Grey sector conveys the remaining time without a second accent colour.
+            p.setStyle(Paint.Style.FILL);p.setColor(0xffd7d7d4);
+            if(shadeR>0&&fraction>0)c.drawArc(new RectF(x-shadeR,y-shadeR,x+shadeR,y+shadeR),-90,360*fraction,true,p);
             p.setColor(LINE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(x,y,r,p);
-            for(int i=0;i<60;i++){double a=i*Math.PI/30-Math.PI/2;float outer=r-dp(3),inner=outer-dp(i%5==0?7:3);
-                p.setColor(i%5==0?INK:LINE);p.setStrokeWidth(dp(i%5==0?1.6f:1));c.drawLine(x+(float)Math.cos(a)*inner,y+(float)Math.sin(a)*inner,x+(float)Math.cos(a)*outer,y+(float)Math.sin(a)*outer,p);}
-            double a=(double)elapsed/Math.max(1,scale)*Math.PI*2-Math.PI/2;
-            p.setColor(RED);p.setStrokeWidth(dp(2.5f));p.setStrokeCap(Paint.Cap.ROUND);
-            c.drawLine(x,y,x+(float)Math.cos(a)*(r-dp(13)),y+(float)Math.sin(a)*(r-dp(13)),p);
-            p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,dp(3.5f),p);p.setStrokeCap(Paint.Cap.BUTT);
+            for(int i=0;i<60;i++){
+                double a=i*Math.PI/30-Math.PI/2;float outer=r-dp(6),inner=outer-dp(i%5==0?(large?10:5):(large?5:2));
+                p.setColor(i%5==0?INK:LINE);p.setStrokeWidth(dp(i%5==0?1.5f:1));
+                c.drawLine(x+(float)Math.cos(a)*inner,y+(float)Math.sin(a)*inner,x+(float)Math.cos(a)*outer,y+(float)Math.sin(a)*outer,p);
+                if(large&&i%5==0){
+                    p.setStyle(Paint.Style.FILL);p.setTextSize(dp(13));p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setColor(INK);
+                    float rr=r-dp(25);String n=Long.toString(i*scale/3600000L);
+                    c.drawText(n,x+(float)Math.cos(a)*rr,y+(float)Math.sin(a)*rr-(p.ascent()+p.descent())/2,p);p.setStyle(Paint.Style.STROKE);
+                }
+            }
+            double a=fraction*Math.PI*2-Math.PI/2;
+            p.setColor(RED);p.setStrokeWidth(dp(large?3:2));p.setStrokeCap(Paint.Cap.ROUND);
+            float tip=Math.max(0,r-dp(large?37:12));
+            c.drawLine(x,y,x+(float)Math.cos(a)*tip,y+(float)Math.sin(a)*tip,p);
+            p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,dp(large?5:3),p);p.setStrokeCap(Paint.Cap.BUTT);
         }
     }
 }
