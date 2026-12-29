@@ -109,7 +109,11 @@ public final class MainActivity extends Activity {
     private void updateSetup(){if(setup==null||hours==null||minutes==null||seconds==null)return;
         try{long ms=duration();setup.setValue(ms,dialScale(ms));}catch(IllegalArgumentException e){setup.setValue(0,3600000);}}
     private void resetInputs(){hours.setText("00");minutes.setText("00");seconds.setText("00");label.setText("");hideKeyboard();}
-    private long dialScale(long ms){return Math.max(3600000L,((ms+3599999L)/3600000L)*3600000L);}
+    private long dialScale(long ms){
+        if(ms<=0)return 3600000L;
+        for(long minutes:new long[]{1,5,15,30,60})if(ms<=minutes*60000L)return minutes*60000L;
+        return ((ms+3599999L)/3600000L)*3600000L;
+    }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("selected",selectedId);out.putBoolean("adding",adding);}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
     private void soundSettings(){
@@ -227,27 +231,18 @@ public final class MainActivity extends Activity {
             p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.BUTT);
             p.setStrokeWidth(ringWidth);p.setColor(0xffbdbdbd);
             if(fraction>0)c.drawArc(new RectF(x-arcR,y-arcR,x+arcR,y+arcR),-90,360*fraction,false,p);
-            for(int i=0;i<60;i++){
-                double a=i*Math.PI/30-Math.PI/2;
-                boolean major=i%5==0;
-                boolean onBand=fraction>0&&(float)i/60<=fraction;
-                float inner=outer-r*(large?(major?.09f:.045f):(major?.13f:.075f));
-                p.setStyle(Paint.Style.STROKE);
-                p.setColor(major?INK:(onBand?0xff888888:0xffb8b8b8));
-                p.setStrokeWidth(dp(large?(major?1.5f:0.9f):(major?1.0f:0.65f)));
+            int ticks=large?180:60;
+            for(int i=0;i<ticks;i++){
+                double a=i*2*Math.PI/ticks-Math.PI/2;
+                boolean onBand=fraction>0&&(float)i/ticks<=fraction;
+                float inner=outer-r*(large?0.068f:0.11f);
+                p.setColor(onBand?0xff999999:0xffd0d0d0);
+                p.setStrokeWidth(dp(large?1.05f:0.7f));
                 c.drawLine(x+(float)Math.cos(a)*inner,y+(float)Math.sin(a)*inner,x+(float)Math.cos(a)*outer,y+(float)Math.sin(a)*outer,p);
-                if(large&&major){
-                    p.setStyle(Paint.Style.FILL);p.setTextSize(dp(13));
-                    p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setColor(INK);
-                    float rr=outer-ringWidth-dp(13);
-                    String n=Long.toString(i*scale/3600000L);
-                    c.drawText(n,x+(float)Math.cos(a)*rr,y+(float)Math.sin(a)*rr-(p.ascent()+p.descent())/2,p);
-                    p.setStyle(Paint.Style.STROKE);
-                }
             }
             double a=fraction*Math.PI*2-Math.PI/2;
             float ax=(float)Math.cos(a),ay=(float)Math.sin(a);
-            p.setStyle(Paint.Style.STROKE);p.setColor(RED);p.setStrokeWidth(dp(large?2.1f:1.6f));p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(RED);p.setStrokeWidth(dp(large?2.1f:1.6f));p.setStrokeCap(Paint.Cap.ROUND);
             // Needle reaches the outside edge and has a short counterweight.
             c.drawLine(x-ax*r*.06f,y-ay*r*.06f,x+ax*outer,y+ay*outer,p);
             p.setStyle(Paint.Style.FILL);p.setColor(BG);c.drawCircle(x,y,dp(large?4:2.4f),p);
