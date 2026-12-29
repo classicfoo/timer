@@ -91,8 +91,7 @@ public final class MainActivity extends Activity {
         dialParams.gravity=Gravity.CENTER;composer.addView(setup,dialParams);
         spacer(composer,14);
         LinearLayout input=row();
-        hours=field("00","Hours");minutes=field(Timers.prefs(this).getString("lastMin","05"),"Minutes");seconds=field(Timers.prefs(this).getString("lastSec","00"),"Seconds");
-        hours.setText(Timers.prefs(this).getString("lastHour","00"));
+        hours=field("00","Hours");minutes=field("00","Minutes");seconds=field("00","Seconds");
         weight(input,timeField(hours,"HOURS"),8);weight(input,timeField(minutes,"MINUTES"),8);weight(input,timeField(seconds,"SECONDS"),0);composer.addView(input);
         spacer(composer,14);
         label=new EditText(this);label.setSingleLine(true);label.setHint("Name (optional)");label.setTextColor(INK);label.setHintTextColor(MUTED);
@@ -109,7 +108,7 @@ public final class MainActivity extends Activity {
     private long duration(){return TimerMath.duration(number(hours),number(minutes),number(seconds));}
     private void updateSetup(){if(setup==null||hours==null||minutes==null||seconds==null)return;
         try{long ms=duration();setup.setValue(ms,dialScale(ms));}catch(IllegalArgumentException e){setup.setValue(0,3600000);}}
-    private void setDuration(int m){hours.setText(String.format(Locale.ROOT,"%02d",m/60));minutes.setText(String.format(Locale.ROOT,"%02d",m%60));seconds.setText("00");hideKeyboard();}
+    private void resetInputs(){hours.setText("00");minutes.setText("00");seconds.setText("00");label.setText("");hideKeyboard();}
     private long dialScale(long ms){return Math.max(3600000L,((ms+3599999L)/3600000L)*3600000L);}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("selected",selectedId);out.putBoolean("adding",adding);}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
@@ -138,12 +137,11 @@ public final class MainActivity extends Activity {
         ArrayList<Timers.Entry> a=Timers.load(this);
         if(a.size()>=40){Toast.makeText(this,"Remove an old timer first.",Toast.LENGTH_LONG).show();return;}
         Timers.Entry t=new Timers.Entry();t.id=Timers.prefs(this).getInt("nextId",100);
-        Timers.prefs(this).edit().putInt("nextId",t.id+1).putString("lastHour",hours.getText().toString())
-            .putString("lastMin",minutes.getText().toString()).putString("lastSec",seconds.getText().toString()).apply();
+        Timers.prefs(this).edit().putInt("nextId",t.id+1).remove("lastHour").remove("lastMin").remove("lastSec").apply();
         t.total=ms;t.label=label.getText().toString().trim();if(t.label.isEmpty())t.label=TimerMath.display(ms)+" timer";
         Timers.begin(this,t,ms);a.add(0,t);Timers.save(this,a);
         try{Timers.schedule(this,t);}catch(SecurityException e){a.remove(t);Timers.save(this,a);permissions();return;}
-        label.setText("");hideKeyboard();selectedId=t.id;adding=false;refresh(true);
+        resetInputs();selectedId=t.id;adding=false;refresh(true);
     }
     private void act(int id,String action){
         ArrayList<Timers.Entry> a=Timers.load(this);
@@ -194,7 +192,7 @@ public final class MainActivity extends Activity {
         LinearLayout controls=row();String action="running".equals(t.state)?"pause":"paused".equals(t.state)?"resume":"restart";
         weight(controls,button(action.substring(0,1).toUpperCase(Locale.ROOT)+action.substring(1),true,()->act(t.id,action)),8);
         weight(controls,button("done".equals(t.state)?"Dismiss":"Remove",false,()->act(t.id,"remove")),0);hero.addView(controls);
-        spacer(hero,10);hero.addView(button("+ Add timer",false,()->{adding=true;refresh(true);}),new LinearLayout.LayoutParams(-1,dp(46)));
+        spacer(hero,10);hero.addView(button("+ Add timer",false,()->{resetInputs();adding=true;refresh(true);}),new LinearLayout.LayoutParams(-1,dp(46)));
     }
     private void card(Timers.Entry t){
         LinearLayout c=column();c.setPadding(dp(14),dp(14),dp(14),dp(14));c.setBackground(box(Color.WHITE,LINE,14));
